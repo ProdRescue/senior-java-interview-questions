@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  java21-tests:
+    name: Build and test Java 21 demos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Run Java 21 test suite
+        run: bash ./run-tests.sh
+
+  docs-checks:
+    name: Check Markdown links, zero prices, and style
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Markdown quality rules
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          root = pathlib.Path(".")
+          md_files = sorted(root.rglob("*.md"))
+          errors = []
+
+          for path in md_files:
+              text = path.read_text(encoding="utf-8")
+              if re.search(r"\$\s*\d+", text):
+                  errors.append(f"{path}: contains price string")
+              if "\u2014" in text or "\u2013" in text:
+                  errors.append(f"{path}: contains em-dash or en-dash")
+              for match in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", text):
+                  target = match.group(1).strip()
+                  if target.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  rel = target.split("#", 1)[0]
+                  if not rel:
+                      continue
+                  resolved = (path.parent / rel).resolve()
+                  if not resolved.exists():
+                      errors.append(f"{path}: broken relative link -> {target}")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print(f"Checked {len(md_files)} Markdown files: 0 errors.")
+          PY
